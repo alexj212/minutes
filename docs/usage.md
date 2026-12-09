@@ -214,7 +214,11 @@ $ minutes start --name "sprint planning"
 is longer than a command. It survives the shell closing.
 
 It refuses if something is already recording, since that would capture the same
-meeting twice and make a bare `stop` ambiguous — pass `--force` if you really
+meeting twice and make a bare `stop` ambiguous. A recording that has stopped and
+is only being transcribed does not count: start the next meeting straight away,
+and the two transcriptions share the GPU. Equally, `minutes stop` never touches
+one that is only transcribing — capture is over, and the signal would only
+cancel the transcript. Pass `--force` if you really
 want both. It also refuses if the disk holds less than fifteen minutes of
 recording, and warns below two hours. At a measured **1.33 GB/hour** for both
 tracks, a long meeting is not a small file.

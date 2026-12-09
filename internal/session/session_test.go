@@ -1,6 +1,7 @@
 package session
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -398,5 +399,68 @@ func TestALiveRecordingIsNotReportedAsInterrupted(t *testing.T) {
 	}
 	if got := s.StateLabel(); got != string(manifest.StateRecording) {
 		t.Errorf("StateLabel() = %q, want %q", got, manifest.StateRecording)
+	}
+}
+
+// A recording whose supervisor is still alive but only transcribing must not
+// block the next meeting. Paired with one that is capturing, which must.
+func TestOnlyCapturingRecordingsCountAsLive(t *testing.T) {
+	root := t.TempDir()
+	capturing := fixture(t, root, "2026-08-25-100000", manifest.StateRecording, itoa(os.Getpid()))
+	fixture(t, root, "2026-08-25-090000", manifest.StateTranscribing, itoa(os.Getpid()))
+
+	live, err := Live(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(live) != 1 || live[0].Dir() != capturing {
+		var got []string
+		for _, st := range live {
+			got = append(got, st.ID+":"+string(st.State))
+		}
+		t.Errorf("Live = %v, want only the capturing recording", got)
+	}
+}
+
+// A bare `stop` must not land on a recording that is only transcribing.
+func TestResolveSkipsATranscribingRecording(t *testing.T) {
+	root := t.TempDir()
+	transcribing := fixture(t, root, "2026-08-25-100000", manifest.StateTranscribing, itoa(os.Getpid()))
+	m, _ := manifest.Load(transcribing)
+	m.StartedAt = time.Now().Add(-time.Hour)
+	if err := m.Save(); err != nil {
+		t.Fatal(err)
+	}
+	newest := fixture(t, root, "2026-08-25-110000", manifest.StateStopped, "")
+
+	got, err := Resolve(root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != newest {
+		t.Errorf("Resolve picked %s, the transcribing one; want the newest, %s", got, newest)
+	}
+}
+
+// Stopping a recording that has finished capturing must not signal it: in
+// `minutes record` that signal is what abandons the transcript.
+func TestStopDoesNotSignalATranscribingSupervisor(t *testing.T) {
+	root := t.TempDir()
+	child := exec.Command("sleep", "30") // dies on SIGTERM, so a signal would show
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	exited := make(chan struct{})
+	go func() { _ = child.Wait(); close(exited) }()
+	t.Cleanup(func() { _ = child.Process.Kill(); <-exited })
+
+	dir := fixture(t, root, "2026-08-25-100000", manifest.StateTranscribing, itoa(child.Process.Pid))
+	if _, err := Stop(dir, time.Second); !errors.Is(err, ErrNotRecording) {
+		t.Errorf("Stop returned %v, want ErrNotRecording", err)
+	}
+	select {
+	case <-exited:
+		t.Error("Stop signalled a supervisor that was transcribing, which cancels its transcript")
+	case <-time.After(300 * time.Millisecond):
 	}
 }

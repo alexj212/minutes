@@ -353,7 +353,7 @@ can be redone. Bring the refusal to the user; do not clear it on their behalf.
 |---|---|---|
 | transcript has far-end-silent stretches | `--include-flagged` | may be the room, not the meeting — read it first, or send a write-up with `--notes` |
 | `rm` on a recording whose notes never went anywhere | `--undelivered` | that is the only copy of a meeting nobody has read |
-| something is already recording | `--force` | records the same meeting twice and makes a bare `stop` ambiguous |
+| something is already recording | `--force` | records the same meeting twice and makes a bare `stop` ambiguous. A recording that is only *transcribing* does not trigger this — start the next meeting normally |
 | `--app` matched nothing, or two things | (none) | naming the wrong process records silence |
 | preflight says an endpoint will not start | (none) | the recording would be missing half the conversation |
 | preflight is **waiting** for a permission dialog | (none) | nothing is broken; somebody has to answer it. Do not report this as a failure |

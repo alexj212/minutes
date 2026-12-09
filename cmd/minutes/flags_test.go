@@ -99,7 +99,7 @@ func TestAnnounceWritesThePidFileListLooksFor(t *testing.T) {
 
 	m := manifest.New(dir, "2026-01-01-000000-test", "test", 300)
 	announce(m)
-	t.Cleanup(func() { unannounce(m) })
+	t.Cleanup(func() { unannounce(m); os.Remove(filepath.Join(m.Dir(), session.PIDFile)) })
 
 	body, err := os.ReadFile(filepath.Join(m.Dir(), session.PIDFile))
 	if err != nil {
@@ -111,11 +111,17 @@ func TestAnnounceWritesThePidFileListLooksFor(t *testing.T) {
 		t.Errorf("pid file says %q, want %d", got, os.Getpid())
 	}
 
-	// And it is cleaned up, or the next look at a finished recording finds a
-	// pid file naming a process that has gone.
+	// Capture ending clears the marker — the machine is no longer recording —
+	// but not the pid file: the process goes on to transcribe, and while it
+	// does, a directory without one reads as interrupted. Asserted as a pair,
+	// because a version that removed both, or neither, would fail one half.
+	// Removing the pid file is each command's job when it exits.
 	unannounce(m)
-	if _, err := os.Stat(filepath.Join(m.Dir(), session.PIDFile)); !os.IsNotExist(err) {
-		t.Errorf("unannounce left the pid file behind: %v", err)
+	if _, ok := session.ReadMarker(); ok {
+		t.Error("unannounce left the recording marker behind: the machine would claim to be recording while it transcribes")
+	}
+	if _, err := os.Stat(filepath.Join(m.Dir(), session.PIDFile)); err != nil {
+		t.Errorf("unannounce removed the pid file, so a transcription in progress reads as interrupted: %v", err)
 	}
 }
 

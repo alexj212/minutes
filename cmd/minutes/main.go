@@ -687,10 +687,9 @@ func unannounce(m *manifest.Manifest) {
 	if err := session.ClearMarker(); err != nil {
 		fmt.Fprintf(os.Stderr, "  (could not clear the recording marker: %v)\n", err)
 	}
-	// Paired with the write in announce. The supervise path removes it again
-	// later for its own reasons; os.Remove on a missing file is not an error
-	// worth reporting.
-	_ = os.Remove(filepath.Join(m.Dir(), session.PIDFile))
+	// Not the pid file. That one says the process is alive, and it is: it goes
+	// on to transcribe, and a transcribing directory with no pid file reads as
+	// interrupted. Each command removes it when it exits.
 	what := m.Name
 	if what == "" {
 		what = m.ID
@@ -1174,7 +1173,13 @@ func cmdRecord(args []string) int {
 
 	banner()
 	announce(m)
-	defer unannounce(m)
+	// The pid file outlives the marker: it says this process is alive, which
+	// stays true through transcription, while the marker says audio is being
+	// captured, which stops being true when capture does. Both used to go at
+	// exit, so a meeting that took twenty minutes to transcribe blocked the
+	// next one for twenty minutes and the machine claimed to be recording
+	// throughout.
+	defer os.Remove(filepath.Join(m.Dir(), session.PIDFile))
 	if *dur > 0 {
 		fmt.Printf("  for %s, or Ctrl-C to stop early\n", *dur)
 	} else {
@@ -1200,6 +1205,7 @@ func cmdRecord(args []string) int {
 		Log:       log,
 		OnNoAudio: func(track string, since time.Duration) { noAudio(m, track, since) },
 	}, recCfg, ind, log)
+	unannounce(m)
 	if err := m.Finish(runErr); err != nil {
 		fmt.Fprintf(os.Stderr, "writing manifest: %v\n", err)
 	}

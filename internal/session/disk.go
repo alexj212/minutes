@@ -85,7 +85,8 @@ func roughDuration(seconds float64) string {
 	}
 }
 
-// Live returns the recordings under root that are actually running.
+// Live returns the recordings under root that are capturing audio right now.
+// One that is still alive but only transcribing is not among them.
 func Live(root string) ([]Status, error) {
 	all, err := List(root)
 	if err != nil {
@@ -93,7 +94,7 @@ func Live(root string) ([]Status, error) {
 	}
 	var out []Status
 	for _, st := range all {
-		if st.Live {
+		if st.Recording() {
 			out = append(out, st)
 		}
 	}

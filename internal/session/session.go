@@ -153,6 +153,12 @@ func Stop(dir string, timeout time.Duration) (*manifest.Manifest, error) {
 	if !alive {
 		return nil, ErrNotRecording
 	}
+	// The supervisor stays alive while it transcribes, and SIGTERM to it then
+	// is not a stop: in `minutes record` it is the Ctrl-C that abandons the
+	// transcript. Capture is already over, so there is nothing to stop.
+	if m, err := manifest.Load(dir); err == nil && m.State != manifest.StateRecording {
+		return nil, fmt.Errorf("%w: it is %s, and signalling it would only cancel that", ErrNotRecording, m.State)
+	}
 	if err := syscall.Kill(pid, syscall.SIGTERM); err != nil {
 		return nil, fmt.Errorf("signalling supervisor %d: %w", pid, err)
 	}
@@ -184,6 +190,15 @@ type Status struct {
 	// "recording" with no live supervisor was interrupted, and saying so is the
 	// point of checking rather than trusting the file.
 	Live bool
+}
+
+// Recording reports a recording that is capturing audio right now: a live
+// supervisor in the recording state. A live supervisor that has moved on to
+// transcribing is not recording, and treating it as one refused every new
+// meeting for as long as the last one took to transcribe. A recording paused by
+// auto-stop stays in the recording state, so it still counts.
+func (s Status) Recording() bool {
+	return s.Live && s.State == manifest.StateRecording
 }
 
 // Interrupted reports a recording that claims to be working but is not.
@@ -255,7 +270,9 @@ func List(root string) ([]Status, error) {
 // Resolve turns a recording reference into a directory.
 //
 // An empty ref, or "latest", means the most recent recording — and when one is
-// running, that one, since "stop" almost always means "stop what is recording".
+// capturing, that one, since "stop" almost always means "stop what is
+// recording". Not one that is only transcribing: stopping that cancels a
+// transcript rather than ending a meeting.
 func Resolve(root, ref string) (string, error) {
 	if ref != "" && ref != "latest" {
 		dir := filepath.Join(root, ref)
@@ -272,7 +289,7 @@ func Resolve(root, ref string) (string, error) {
 		return "", fmt.Errorf("no recordings under %s", root)
 	}
 	for _, st := range all {
-		if st.Live {
+		if st.Recording() {
 			return st.Dir(), nil
 		}
 	}
