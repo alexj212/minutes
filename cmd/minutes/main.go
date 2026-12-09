@@ -735,19 +735,30 @@ func cmdStop(args []string) int {
 	rc := report(m, true)
 	if m.State == manifest.StateTranscribing {
 		fmt.Printf("\n  transcribing in the background — `minutes list` shows when it is done.\n")
-		fmt.Printf("  expect about %s.\n", roughly(transcribeSeconds(m.Duration())))
+		fmt.Printf("  expect about %s.\n", roughly(transcribeSeconds(audioLeft(m))))
 	}
 	return rc
 }
 
-// transcribeSeconds estimates how long transcribing a recording will take.
+// transcribeSeconds estimates how long transcribing this much audio will take.
 //
-// Both tracks are transcribed, so a meeting is twice its own length in audio,
-// and whisper runs at about 7.4x real time — measured on a two-hour call, not
-// on a short clip where loading the model dominates and makes it look like 1x.
-func transcribeSeconds(recordingSeconds float64) float64 {
+// whisper runs at about 7.4x real time — measured on a two-hour call, not on a
+// short clip where loading the model dominates and makes it look like 1x.
+func transcribeSeconds(audioSeconds float64) float64 {
 	const throughput = 7.4
-	return recordingSeconds * 2 / throughput
+	return audioSeconds / throughput
+}
+
+// audioLeft is how much audio, across both tracks, transcription still has to
+// do: everything not already transcribed during the recording. Without live
+// transcription that is both tracks of the whole meeting, twice its length.
+func audioLeft(m *manifest.Manifest) float64 {
+	if cfg, err := config.Load(); err == nil {
+		if tr, err := transcribe.New(cfg.TranscribeOptions(nil)); err == nil {
+			return transcript.Remaining(m, tr.Name())
+		}
+	}
+	return m.Duration() * 2
 }
 
 // roughly renders a duration for a person waiting on it.
@@ -1200,6 +1211,8 @@ func cmdRecord(args []string) int {
 		recCfg = &config.Config{}
 		fmt.Fprintf(os.Stderr, "  config unreadable, recording without auto-stop: %v\n", recCfgErr)
 	}
+	live := startLive(dir, recCfg, log)
+	defer live.Finish(ended())
 	runErr := recordWithResume(recCtx, capture.Options{
 		Helper: helper, Manifest: m, Duration: *dur, AppPID: target.PID,
 		Log:       log,
@@ -1251,9 +1264,13 @@ func cmdRecord(args []string) int {
 		if err := m.SetState(manifest.StateTranscribing); err != nil {
 			fmt.Fprintf(os.Stderr, "  writing manifest: %v\n", err)
 		}
-		fmt.Printf("\n  transcribing — about %s. Ctrl-C to leave it for `minutes transcribe` later.\n\n",
-			roughly(transcribeSeconds(m.Duration())))
 		log := func(f string, a ...any) { fmt.Printf("  "+f+"\n", a...) }
+		// Whatever live transcription is part-way through is worth finishing
+		// rather than starting again, so it is waited for — and the estimate is
+		// taken after, from what is actually left.
+		live.Finish(tctx)
+		fmt.Printf("\n  transcribing — about %s. Ctrl-C to leave it for `minutes transcribe` later.\n\n",
+			roughly(transcribeSeconds(audioLeft(m))))
 		terr := transcribeInto(tctx, m, cfg, log)
 		if serr := m.SetState(manifest.StateStopped); serr != nil {
 			fmt.Fprintf(os.Stderr, "  writing manifest: %v\n", serr)
@@ -1602,6 +1619,8 @@ func cmdSupervise(args []string) int {
 		recCfg = &config.Config{}
 		fmt.Fprintf(os.Stderr, "config unreadable, recording without auto-stop: %v\n", recCfgErr)
 	}
+	live := startLive(*dir, recCfg, log)
+	defer live.Finish(ended())
 	runErr := recordWithResume(recCtx, capture.Options{
 		Helper: *helper, Manifest: m, AppPID: *appPID,
 		Log:       log,
@@ -1634,6 +1653,7 @@ func cmdSupervise(args []string) int {
 			fmt.Fprintf(os.Stderr, "writing manifest: %v\n", err)
 		}
 		log := func(f string, a ...any) { fmt.Printf(f+"\n", a...) }
+		live.Finish(context.Background())
 		if err := transcribeInto(context.Background(), m, cfg, log); err != nil {
 			// A failed transcript is not a failed recording. The audio is on
 			// disk and `minutes transcribe` can be run again.
@@ -1767,6 +1787,14 @@ func transcribeInto(ctx context.Context, m *manifest.Manifest, cfg *config.Confi
 		Lines:            len(t.Lines),
 		File:             transcript.JSONName,
 	})
+}
+
+// ended is a context that is already over, for stopping live transcription
+// without waiting on a batch nobody is going to use.
+func ended() context.Context {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	return ctx
 }
 
 // slug mirrors the id-building in session.NewID, so a listing does not repeat a

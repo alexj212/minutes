@@ -255,6 +255,30 @@ after the meeting ended.
 Turn it off with `"afterStop": false` under `transcription` in the config, and
 run `minutes transcribe` by hand instead.
 
+**Or transcribe as you go.** `minutes config set transcription.live true`
+transcribes each 5-minute segment as soon as it is finished, while the meeting
+is still being recorded. The wait after `stop` is then just the last segment on
+each track and the merge — about a minute and a half, however long the meeting
+was — instead of a quarter of the meeting's length.
+
+- The transcript is identical to one made after stop. Each segment was always
+  transcribed on its own, so the only change is when. The per-segment results
+  are kept in `transcribe-cache/` inside the recording, keyed on each segment's
+  hash: a segment that a resume reopened and appended to is transcribed again,
+  and so is everything if you change the model.
+- It is **off by default** because it puts whisper on the GPU during the call,
+  at reduced CPU priority. Whether that disturbs a video call on your machine
+  is worth checking on a meeting you could afford to lose.
+- It runs **only on a local backend**. With `openai` configured it says so at
+  the start and the recording is transcribed after it stops, as before —
+  uploading a meeting while it is still happening would send it before anybody
+  had decided to keep it.
+- If the model fails mid-meeting, live transcription says so once and stops;
+  the recording carries on, and transcription after stop reports the error
+  properly.
+- `minutes transcribe` uses the cache too, so re-running one after a failure
+  does not redo the segments that already succeeded.
+
 ### The other way: record in the foreground
 
 ```
@@ -527,6 +551,7 @@ JSON by hand.
 | `language` | Skips language detection. Leave empty to detect. |
 | `device` | `cuda` or `cpu`, local only. |
 | `afterStop` | Transcribe automatically in the background when a recording stops. Default `true`. |
+| `live` | Transcribe each segment as it finishes, during the recording. Local backends only. Default `false`. |
 
 Delivery lives under `delivery`:
 

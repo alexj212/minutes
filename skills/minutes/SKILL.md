@@ -91,6 +91,13 @@ Transcription then runs **in the background**, at roughly 7x real time — a
 two-hour call took 30 minutes. `minutes list` shows `transcribing` until done.
 Do not block a turn waiting on it; check back.
 
+With `transcription.live` on, finished 5-minute segments are transcribed
+*during* the recording, so after `stop` only the last few minutes are left —
+about a minute and a half whatever the meeting's length. It is off by default
+because it runs the model on the GPU during the call, and it **refuses a hosted
+backend**: that would upload the meeting while it is still happening. The
+transcript is the same either way; only when it is ready changes.
+
 There is also a foreground form, which runs until the duration elapses or the
 terminal is interrupted:
 
@@ -382,7 +389,7 @@ unknown key is refused with near-misses rather than silently ignored, which is
 what hand-editing the JSON used to do.
 
 `minutes config set --help` lists the keys. They are `transcription.{backend,
-model, language, device, baseUrl, apiKeyEnv, afterStop}`,
+model, language, device, baseUrl, apiKeyEnv, afterStop, live}`,
 `delivery.{to, coreSession, auto}` and
 `retention.{keepDays, keepCount, keepUndelivered}`.
 
@@ -431,7 +438,9 @@ sitting right there looking like it would work.
 
 `~/minutes` by default (`$MINUTES_ROOT`, or `--root`). Per recording:
 `manifest.json`, `mic-NNN.wav` / `system-NNN.wav` (5-minute chunks),
-`transcript.txt`, `transcript.json`, `recorder.log`.
+`transcript.txt`, `transcript.json`, `recorder.log`, and `transcribe-cache/`
+(the model's output per segment — transcript text, so it is as sensitive as
+the transcript and goes wherever the recording goes).
 
 Other environment: `MINUTES_MARKER`, `MINUTES_HELPER`, `MINUTES_CONFIG`,
 `MINUTES_WHISPER`, `SHABADOO_SOCKET`.

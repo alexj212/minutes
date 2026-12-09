@@ -37,6 +37,12 @@ type Transcription struct {
 	// case, and the supervisor is already detached so it costs nothing to wait
 	// on.
 	AfterStop bool `json:"afterStop"`
+	// Live transcribes each segment as soon as it is finished, while the
+	// meeting is still being recorded, so that stopping leaves only the last
+	// few minutes to do. Off by default: it puts the model on the GPU during
+	// the call. Local backends only — a hosted backend would upload the meeting
+	// while it is still happening, before anybody has decided to keep it.
+	Live bool `json:"live,omitempty"`
 	// APIKeyEnv names the environment variable holding the key. The key itself
 	// is deliberately not storable here: a config file gets copied, committed
 	// and pasted into bug reports.

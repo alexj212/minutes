@@ -139,6 +139,7 @@ func settings() map[string]setting {
 		"transcription.baseUrl":   stringSetting(func(c *config.Config) *string { return &c.Transcription.BaseURL }, "OpenAI-compatible endpoint for a hosted backend"),
 		"transcription.apiKeyEnv": stringSetting(func(c *config.Config) *string { return &c.Transcription.APIKeyEnv }, "env var holding the API key; the key is never stored here"),
 		"transcription.afterStop": boolSetting(func(c *config.Config) *bool { return &c.Transcription.AfterStop }, "transcribe automatically when a recording stops"),
+		"transcription.live":      boolSetting(func(c *config.Config) *bool { return &c.Transcription.Live }, "transcribe each segment as it finishes, so stopping waits only for the tail (local backends only)"),
 
 		"delivery.to":          stringSetting(func(c *config.Config) *string { return &c.Delivery.To }, "default destination for notes"),
 		"delivery.coreSession": stringSetting(func(c *config.Config) *string { return &c.Delivery.CoreSession }, "the only destination that may receive a meeting automatically"),

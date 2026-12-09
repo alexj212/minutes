@@ -20,9 +20,15 @@ type fakeTranscriber struct {
 	byFile map[string][]transcribe.Utterance
 	asked  []string
 	remote bool
+	name   string
 }
 
-func (f *fakeTranscriber) Name() string               { return "fake" }
+func (f *fakeTranscriber) Name() string {
+	if f.name != "" {
+		return f.name
+	}
+	return "fake"
+}
 func (f *fakeTranscriber) SendsAudioOffMachine() bool { return f.remote }
 func (f *fakeTranscriber) Transcribe(_ context.Context, paths []string) ([][]transcribe.Utterance, error) {
 	out := make([][]transcribe.Utterance, len(paths))

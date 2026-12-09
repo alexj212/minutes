@@ -59,6 +59,10 @@ type Options struct {
 	// BaseURL and APIKey are only consulted by hosted backends.
 	BaseURL string
 	APIKey  string
+	// Background runs the model at reduced CPU priority. Set for transcription
+	// that happens while a meeting is still being recorded, where the call
+	// itself is the thing that matters on this machine.
+	Background bool
 	// Log receives progress. Transcription of a long meeting is slow enough
 	// that silence looks like a hang.
 	Log func(string, ...any)

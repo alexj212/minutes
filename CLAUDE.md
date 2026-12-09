@@ -39,7 +39,9 @@ segments              5-minute chunks; the header is synced every few seconds,
 transcribe            each track separately, merged on the shared clock
     ↓                 your track is you; the other is everyone else
     ↓                 starts by itself when a recording stops, in the
-    ↓                 background — it runs at about real time
+    ↓                 background — or, with transcription.live, segment by
+    ↓                 segment while the meeting goes on, so stop waits only
+    ↓                 for the tail. Cached per segment hash; same transcript
 deliver               shabadoo's local socket → the right project's inbox
                                               → a notification
     ↓

@@ -9,6 +9,7 @@ all found by other sessions hitting them in the wild rather than by the tests,
 and all three were the same shape: the tool knew something and did not say it.
 
 ## Waiting on
+- you: first meeting with transcription.live on · GPU load during a call is unmeasured · one meeting you could lose
 - you: `upgrade --tool` refuse-vs-warn on a downgrade · a silent revert stays unreportable · one decision, then a patch
 - you: auto-stop armed at 900s but CANNOT fire · room peak -21 dBFS against a -45 threshold · set thresholdDBFS
 - nobody: resume has never run on any machine · the hazard is losing a meeting's first half · one Windows run
@@ -16,6 +17,7 @@ and all three were the same shape: the tool knew something and did not say it.
 - nobody: the staleness guard only speaks inside the repo · it warned 5 days unread · needs another surface
 
 ## Log
+- 2026-12-09 live transcription built (`transcription.live`, off by default, local backends only): finished segments are transcribed during the meeting into a per-segment cache keyed on the segment's hash, so stop waits only for the tail. On a real 5-minute recording the cached transcript matched a cold one line for line and the tail took 9 s. Never yet run alongside a real recording, and its effect on a video call is unmeasured.
 - 2026-12-09 a recording being transcribed refused the next meeting: `minutes record` kept its marker and pid file until transcription ended, and the start guard counted any live process rather than one capturing. Fixed: the guard, `stop`'s target and `stop` itself now ask for a live process IN the recording state, and `record` drops the marker when capture ends. The same change stops the detached supervisor deleting its pid file at capture end, which by reading the code made every `start`ed recording list as `interrupted` while it transcribed — read, not observed.
 - 2026-10-01 auto-stop armed on wsl at 900s by the core session, and measured inert: this room's mic PEAK floor is -19.8..-23.0 dBFS across four samples, 24 dB above the -45 default threshold, so no stretch is ever "quiet". Real speech peaks -2.7 dBFS in an 11-segment meeting, so a threshold near -12 is what separates them here. The Mac measured -27.9 dBFS on 09-16 — both rooms sit well above the shipped default, which is evidence for changing these two configs rather than for changing the default on two samples from one fleet.
 - 2026-10-01 afterStop never transcribed anything started with `minutes record`: `minutes stop` sends SIGTERM, which cancels the context that ENDS capture, and that cancelled context was handed to transcription — `exec.CommandContext` then never launches whisper. Stopping the recording was what stopped it being transcribed. Fixed at 5a36e1c; `list` and `status` now distinguish done / FAILED / none-yet / in-progress (afc90f6).

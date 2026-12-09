@@ -18,7 +18,6 @@ import (
 
 	"github.com/alexj212/minutes/internal/manifest"
 	"github.com/alexj212/minutes/internal/transcribe"
-	"github.com/alexj212/minutes/internal/wav"
 )
 
 // File names inside a recording directory.
@@ -267,14 +266,15 @@ type job struct {
 	track string
 	start float64
 	path  string
+	seg   manifest.Segment
 }
 
-// Build transcribes a recording and merges its tracks.
-func Build(ctx context.Context, m *manifest.Manifest, t transcribe.Transcriber, log func(string, ...any)) (*Transcript, error) {
+// collect lists the segments worth asking a speech model about, and how many
+// were skipped as silent.
+func collect(m *manifest.Manifest, log func(string, ...any)) ([]job, int) {
 	if log == nil {
 		log = func(string, ...any) {}
 	}
-
 	var jobs []job
 	var skipped int
 	for _, track := range m.Tracks {
@@ -294,9 +294,22 @@ func Build(ctx context.Context, m *manifest.Manifest, t transcribe.Transcriber, 
 				log("segment %s is in the manifest but not on disk; skipping", seg.File)
 				continue
 			}
-			jobs = append(jobs, job{track: track.Name, start: seg.StartSeconds, path: path})
+			jobs = append(jobs, job{track: track.Name, start: seg.StartSeconds, path: path, seg: seg})
 		}
 	}
+	return jobs, skipped
+}
+
+// Build transcribes a recording and merges its tracks.
+//
+// Segments already transcribed while the meeting was going on are taken from
+// the cache rather than transcribed again; see CacheDir.
+func Build(ctx context.Context, m *manifest.Manifest, t transcribe.Transcriber, log func(string, ...any)) (*Transcript, error) {
+	if log == nil {
+		log = func(string, ...any) {}
+	}
+
+	jobs, skipped := collect(m, log)
 	if skipped > 0 {
 		log("skipped %d silent segment(s): below %d dBFS there is nothing to transcribe, and a speech model asked to transcribe silence invents text", skipped, silenceFloorDBFS)
 	}
@@ -304,39 +317,12 @@ func Build(ctx context.Context, m *manifest.Manifest, t transcribe.Transcriber, 
 		return nil, fmt.Errorf("nothing to transcribe: no segment in %s carries audio above %d dBFS", m.Dir(), silenceFloorDBFS)
 	}
 
-	// Trim each segment's leading silence and carry the offset forward. A
-	// speech model given a file that opens with silence anchors its first
-	// utterance at zero instead of where the speech is, and the system track
-	// opens that way in every recording because the render endpoint is idle
-	// until something plays.
-	trimDir, err := os.MkdirTemp("", "minutes-trim-")
+	jobs, results, transcribed, err := resolve(ctx, m.Dir(), t, jobs)
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(trimDir)
-
-	paths := make([]string, 0, len(jobs))
-	prepared := make([]job, 0, len(jobs))
-	for _, j := range jobs {
-		trimmed := filepath.Join(trimDir, filepath.Base(j.path))
-		skipped, err := wav.TrimLeadingSilence(j.path, trimmed)
-		if err != nil {
-			return nil, fmt.Errorf("preparing %s: %w", filepath.Base(j.path), err)
-		}
-		j.path = trimmed
-		j.start += skipped
-		paths = append(paths, j.path)
-		prepared = append(prepared, j)
-	}
-	jobs = prepared
-
-	// One call for every segment of both tracks, so the model is loaded once.
-	results, err := t.Transcribe(ctx, paths)
-	if err != nil {
-		return nil, err
-	}
-	if len(results) != len(jobs) {
-		return nil, fmt.Errorf("transcriber returned %d results for %d files", len(results), len(jobs))
+	if cached := len(jobs) - transcribed; cached > 0 {
+		log("%d of %d segment(s) were already transcribed during the recording", cached, len(jobs))
 	}
 
 	out := &Transcript{

@@ -48,7 +48,9 @@ Every number here came off the target machine. Nothing is estimated.
 | Track alignment | **0.37 ms** | Two streams at 48000 and 44100, independently started, cross-correlated on speaker bleed |
 | Segment boundaries | **exact** | 176400 frames at 44.1 kHz, 192000 at 48 kHz, joins continuous |
 | Device clock vs wall clock | **0.1 ms over 13 s** | Which is why the sample counter, not the wall clock, carries the timeline |
-| Transcription | **~1.0–1.4× real time** | whisper `small`, CUDA, RTX 2080 SUPER. CPU is far slower |
+| Transcription | **~7.4× real time** | whisper `small`, CUDA, RTX 2080 SUPER, on a two-hour call; both tracks, so a meeting is twice its length in audio. A 5-minute recording measured 9.6× on 2026-12-09, model load included. CPU is far slower |
+| Transcription from the cache | **identical, 0.07 s** | 2026-12-09, a real 5-minute recording: fully cached, whisper never ran, and the 52 lines and 30 withheld matched a cold run exactly |
+| Tail after `transcription.live` | **9 s** | Same recording with only the last segment pair uncached: 2 of 4 files transcribed, mostly model load, same transcript. A long meeting's tail is at most one 5-minute pair, about 90 s |
 | Disk | **1.33 GB/hour** | Both tracks, 16-bit PCM |
 | `stop` latency | **~0.1 s** | Returns when audio is safe; transcription continues detached |
 | Crash cost | **≤ 5 s** | `SIGKILL` mid-segment: completed segments intact, manifest valid, partial playable |

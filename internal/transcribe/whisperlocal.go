@@ -20,6 +20,7 @@ type localWhisper struct {
 	model    string
 	language string
 	device   string
+	nice     bool
 	log      func(string, ...any)
 }
 
@@ -45,6 +46,7 @@ func newLocalWhisper(opt Options) (Transcriber, error) {
 		model:    opt.Model,
 		language: opt.Language,
 		device:   opt.Device,
+		nice:     opt.Background,
 		log:      opt.Log,
 	}
 	if w.model == "" {
@@ -114,6 +116,14 @@ func (w *localWhisper) Transcribe(ctx context.Context, paths []string) ([][]Utte
 	defer close(stopProgress)
 
 	cmd := exec.CommandContext(ctx, w.binary, args...)
+	// nice lowers only the CPU side — decoding, mel spectrograms, Python —
+	// and not the GPU's own scheduling, which nothing here can reach. nice
+	// execs the binary in place, so cancelling still kills whisper itself.
+	if w.nice {
+		if nice, err := exec.LookPath("nice"); err == nil {
+			cmd = exec.CommandContext(ctx, nice, append([]string{"-n", "10", w.binary}, args...)...)
+		}
+	}
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
