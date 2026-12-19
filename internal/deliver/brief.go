@@ -91,7 +91,15 @@ func (b Brief) Body() string {
 	m, t := b.Recording, b.Transcript
 	var s strings.Builder
 
-	fmt.Fprintf(&s, "A meeting was recorded on this machine and transcribed. It needs notes.\n\n")
+	if imp := m.Imported; imp != nil {
+		what := "another device"
+		if imp.Wearable {
+			what = "a body-worn device"
+		}
+		fmt.Fprintf(&s, "A recording made by %s was imported here and transcribed. It needs notes.\n\n", what)
+	} else {
+		fmt.Fprintf(&s, "A meeting was recorded on this machine and transcribed. It needs notes.\n\n")
+	}
 
 	fmt.Fprintf(&s, "## What happened\n\n")
 	if m.Name != "" {
@@ -115,6 +123,33 @@ func (b Brief) Body() string {
 	}
 	fmt.Fprintf(&s, "- Transcribed by %s; the audio %s this machine\n",
 		t.Backend, map[bool]string{true: "**was sent off**", false: "stayed on"}[t.AudioLeftMachine])
+	if imp := m.Imported; imp != nil {
+		// The start time is the epoch every transcript time is measured from,
+		// and here it came from somebody else's clock.
+		clock := "the device did not know the time, so it is a guess"
+		switch imp.TimeSource {
+		case "network", "iphone":
+			clock = "from the device clock, set by " + imp.TimeSource
+			if imp.TimeSyncAgeSeconds != nil {
+				clock += fmt.Sprintf(" %s before recording", duration(*imp.TimeSyncAgeSeconds))
+			}
+		case "file":
+			clock = "no start time came with the audio; this is the file's modification time"
+		}
+		fmt.Fprintf(&s, "- Start time: %s\n", clock)
+		if imp.Wearable {
+			fmt.Fprintf(&s, "- **Recorded by a body-worn device.** The people near it did not join a call "+
+				"and may not have known they were recorded. A person read this transcript before it was sent.\n")
+		}
+	}
+	if len(m.Bookmarks) > 0 {
+		marks := make([]string, len(m.Bookmarks))
+		for i, b := range m.Bookmarks {
+			marks[i] = clockAt(b)
+		}
+		fmt.Fprintf(&s, "- Bookmarked while recording at %s: somebody marked these moments as mattering\n",
+			strings.Join(marks, ", "))
+	}
 	// Stated before the ask, not among the details. A session writing notes from
 	// a half-recorded meeting has to know it is half a meeting.
 	if t.MicrophoneLost {
@@ -150,8 +185,13 @@ func (b Brief) Body() string {
 	s.WriteString("1. Write the notes: **decisions**, **action items** with owners, and **open questions**.\n")
 	s.WriteString("2. File them wherever they belong in your project. That judgment is yours; " +
 		"the recorder deliberately does not make it.\n")
-	s.WriteString("3. **Say in the notes that the meeting was recorded.** Recording is a trust matter " +
-		"and in some places a legal one, so it should be stated rather than left to be discovered.\n")
+	if m.Imported != nil && m.Imported.Wearable {
+		s.WriteString("3. **Say in the notes that this was recorded by a wearable device.** People near " +
+			"it did not see a recording notice; that is a trust matter and in some places a legal one.\n")
+	} else {
+		s.WriteString("3. **Say in the notes that the meeting was recorded.** Recording is a trust matter " +
+			"and in some places a legal one, so it should be stated rather than left to be discovered.\n")
+	}
 
 	// Absolute, always. The reader is a different process with its own working
 	// directory, so a relative path here is a path to nothing.

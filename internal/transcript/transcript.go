@@ -171,7 +171,14 @@ type Transcript struct {
 	Withheld []Line `json:"withheld,omitempty"`
 	// FarEndSilent lists stretches where only the microphone carried speech.
 	FarEndSilent []Silence `json:"farEndSilent,omitempty"`
-	Lines        []Line    `json:"lines"`
+	// Wearable says the recording came from a body-worn device rather than a
+	// call captured here. Said in the transcript because the people near it
+	// did not join a meeting and see a recording notice, and whoever reads
+	// this should not have to open the manifest to find that out.
+	Wearable bool `json:"wearable,omitempty"`
+	// Bookmarks are moments marked while recording, in seconds.
+	Bookmarks []float64 `json:"bookmarks,omitempty"`
+	Lines     []Line    `json:"lines"`
 }
 
 // speakerFor maps a track name to who is on it.
@@ -332,6 +339,8 @@ func Build(ctx context.Context, m *manifest.Manifest, t transcribe.Transcriber, 
 		Backend:          t.Name(),
 		AudioLeftMachine: t.SendsAudioOffMachine(),
 		Recorded:         m.Recorded,
+		Wearable:         m.Imported != nil && m.Imported.Wearable,
+		Bookmarks:        m.Bookmarks,
 	}
 	// Counted where the segments were read and recorded here, because it has to
 	// survive into the file: the log is not a place anybody looks afterwards.
@@ -628,7 +637,12 @@ func (t *Transcript) Text() string {
 	}
 	// Said in the transcript itself, not only in the metadata: whoever reads
 	// this should not have to go looking to find out it was recorded.
-	b.WriteString("#\n# This meeting was recorded.\n")
+	if t.Wearable {
+		b.WriteString("#\n# This was recorded by a body-worn device and imported. The people near it\n" +
+			"# did not join a call and may not have known they were being recorded.\n")
+	} else {
+		b.WriteString("#\n# This meeting was recorded.\n")
+	}
 	fmt.Fprintf(&b, "# Transcribed by %s; audio %s this machine.\n\n",
 		t.Backend, map[bool]string{true: "was sent off", false: "stayed on"}[t.AudioLeftMachine])
 
@@ -682,11 +696,22 @@ func (t *Transcript) Text() string {
 			}
 		}
 	}
+	bookmarks := append([]float64(nil), t.Bookmarks...)
+	sort.Float64s(bookmarks)
 	for i, l := range t.Lines {
+		for len(bookmarks) > 0 && bookmarks[0] <= l.Start {
+			fmt.Fprintf(&b, "\n[bookmark %s]\n", clock(bookmarks[0]))
+			bookmarks = bookmarks[1:]
+		}
 		if g, ok := marked[i]; ok {
 			fmt.Fprintf(&b, "\n%s\n", describeSilence(g))
 		}
 		fmt.Fprintf(&b, "[%s] %-14s %s\n", clock(l.Start), SpeakerLabel(l.Speaker)+":", l.Text)
+	}
+	// After the last line, not dropped: a mark at the end of a recording is
+	// still a mark somebody made.
+	for _, bm := range bookmarks {
+		fmt.Fprintf(&b, "\n[bookmark %s]\n", clock(bm))
 	}
 	return b.String()
 }

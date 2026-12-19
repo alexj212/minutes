@@ -643,6 +643,44 @@ command exits zero because nothing was lost.
   `shaba folders` lists what is addressable, and adding a folder to the boot
   list makes it addressable before it has ever run.
 
+## Importing a recording another device made
+
+```
+minutes import rec.ogg --meta rec.json
+```
+
+For the wearable recorder, or anything that hands over a finished recording
+of one microphone. The audio can be Ogg Opus as it comes off the device, a WAV,
+or anything else ffmpeg reads; it is decoded to 16 kHz mono and cut into the
+same five-minute segments a capture makes, then transcribed. `--no-transcribe`
+stops after the import; `--name` and `--to` work as they do for `start`.
+
+`--meta` is the device's details file. Three things are read from it:
+
+| Field | Becomes |
+|---|---|
+| `title` | the recording's name |
+| `started_at`, `time_source`, `time_sync_age_s` | the start time every transcript time is measured from, and a line in the brief saying how far to trust it. With no `started_at` the file's modification time stands in, and says so |
+| `bookmarks_s` | `[bookmark 00:12:03]` markers in the transcript, and a list in the brief |
+
+`audio.sha256`, if present, is checked and a mismatch is refused: a transfer
+that truncated the file would otherwise be transcribed as the whole meeting.
+**Location is never read.** The details file is kept beside the audio as
+`source.json`, mode 0600, and nothing that travels carries where anybody was.
+
+An import differs from a captured meeting in three ways, and the tool enforces
+all three rather than leaving them to be remembered:
+
+- **Nobody is credited.** One microphone hears everyone, so every line is
+  unattributed — the same rule as any one-source recording.
+- **It says a body-worn device made it**, in the transcript header and the
+  brief, because the people near it did not join a call. `--wearable=false`
+  is for a device that was not worn.
+- **It is never delivered automatically, and `deliver` refuses it without
+  `--reviewed`.** The check that marks private room audio compares the two
+  tracks, so it cannot fire on a recording with one. A person reads the
+  transcript; `--reviewed` is them saying they have.
+
 ## A whole meeting, start to finish
 
 ```
@@ -791,7 +829,8 @@ retry; find the loop.
 | `minutes prune [--dry-run] [--force]` | Apply the retention policy. Off unless configured. |
 | `minutes record [--duration D] [--name N] [--segment 5m]` | Record in the foreground. |
 | `minutes transcribe [ID] [--backend B] [--model M]` | Transcribe and merge both tracks. |
-| `minutes deliver [ID] --to PROJECT [--notes FILE] [--include-flagged]` | Hand it to a session; tell the human. |
+| `minutes import AUDIO [--meta FILE] [--name N] [--to PROJECT] [--no-transcribe]` | Bring in a recording another device made, and transcribe it. |
+| `minutes deliver [ID] --to PROJECT [--notes FILE] [--include-flagged] [--reviewed]` | Hand it to a session; tell the human. An import needs `--reviewed`. |
 
 | Environment | Effect |
 |---|---|

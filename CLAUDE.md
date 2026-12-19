@@ -467,6 +467,21 @@ Degrade to writing the file and saying so when the agent is unreachable. A
 recorder that fails because a coordinator blipped would be worse than one that
 never integrated.
 
+### Imports are delivered only by a person
+
+`minutes import` brings in a recording another device made — the shaba-esp32
+wearable first. It goes through the capture segment writer rather than letting
+the device write a recording directory, so the manifest's invariants (frame
+addressing, segment hashes the cache keys on, peaks the silence skip reads)
+stay this program's to keep and nobody else has to track them.
+
+An import is one microphone with no far end, and that disables the guard that
+matters most for it: far-end-silence marking compares two tracks, so it cannot
+fire, and a body-worn recorder is the device most likely to capture private
+conversation. So an import is never auto-delivered, and `deliver` refuses one
+without `--reviewed` — a person's word, not a session's. Location in the
+device's details file is kept beside the audio and read by nothing.
+
 ## Build order
 
 Each phase is independently useful. **The risk is entirely in the first two** —

@@ -18,6 +18,7 @@ mattered.
 | **R2** — orchestrator | **done** | Segments, manifest, `start`/`stop`/`status`/`list`, storage on disk |
 | **R3** — transcription | **done** | Per track, merged on the shared clock, local by default |
 | **R4** — summary and delivery | **done, reshaped** | Delivery to a session's inbox; summarising moved out of the worker |
+| **Import** | **done** | `minutes import` for recordings another device made — built for the wearable recorder, proven on a real 5.4-minute recording re-encoded as 16 kbps Opus. Never auto-delivered; `deliver` needs `--reviewed` |
 | **R5** — macOS | **done** | CoreAudio process tap through a private aggregate, same framed-stdout shape. The whole pipeline runs there, not only capture |
 
 ### Two deliberate departures

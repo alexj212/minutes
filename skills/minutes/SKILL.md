@@ -1,6 +1,6 @@
 ---
 name: minutes
-description: Use this skill for the meeting recorder on this desktop — "record this meeting", "start recording the standup", "am I recording?", "stop the recording", "transcribe that call", "send the notes to homelab", "what meetings do I have", "clean up old recordings", "why did that track come out silent". ALSO use it when a meeting transcript or delivery brief arrives in this session's inbox asking for decisions, action items and open questions — that brief comes from this tool and this skill says how to answer it. ALSO use it before filing, moving, copying or preserving a meeting transcript anywhere — a transcript is a credential store and must never land in a git repository. Covers preflight/apps/start/stop/status/list/transcribe/deliver/rm/prune, the refusals that must never be forced past, and the rules about audio and transcripts leaving the machine.
+description: Use this skill for the meeting recorder on this desktop — "record this meeting", "start recording the standup", "am I recording?", "stop the recording", "transcribe that call", "send the notes to homelab", "what meetings do I have", "clean up old recordings", "why did that track come out silent". ALSO use it when a meeting transcript or delivery brief arrives in this session's inbox asking for decisions, action items and open questions — that brief comes from this tool and this skill says how to answer it. ALSO use it before filing, moving, copying or preserving a meeting transcript anywhere — a transcript is a credential store and must never land in a git repository. ALSO use it when a recording made by another device — the wearable — needs bringing in. Covers preflight/apps/start/stop/status/list/import/transcribe/deliver/rm/prune, the refusals that must never be forced past, and the rules about audio and transcripts leaving the machine.
 version: 1.0.0
 ---
 
@@ -26,7 +26,8 @@ Do **not** use for:
   touches it. The tool captures Windows audio through interop and refuses
   otherwise — see Platform below.
 - Summarising an arbitrary audio file. This records meetings; it is not a
-  general transcription service.
+  general transcription service. The one exception is `minutes import`, for
+  recordings a known device (the wearable) made — see below.
 
 ## What is installed
 
@@ -351,6 +352,35 @@ questions**. Beyond that:
    file the transcript beside them, which is how a root password reached a work
    repository.
 
+## Importing a recording another device made
+
+    minutes import rec.ogg --meta rec.json [--name NAME] [--to PROJECT] [--no-transcribe]
+
+For the wearable recorder: Ogg Opus as it comes off the device (or a WAV, or
+anything ffmpeg reads), plus the device's details file. ffmpeg decodes it to
+16 kHz mono and it is cut into the same five-minute segments a capture makes,
+then transcribed (unless `--no-transcribe`). From the details file it takes the
+title, `started_at` (every transcript time is measured from it, so the clock
+source and sync age are recorded and stated in the brief), and `bookmarks_s`,
+which appear as `[bookmark 00:12:03]` in the transcript. If the file carries
+`audio.sha256` and the audio does not match, the import is refused.
+
+**Location is not read.** The details file is kept beside the audio as
+`source.json` (0600) and nothing that travels — manifest, transcript, brief —
+carries where anybody was. Do not copy it into notes.
+
+What an import is, and what that means for you:
+
+- **No speaker labels.** One microphone hears everyone. Never attribute lines.
+- **Recorded by a body-worn device.** The people near it did not join a call
+  and may not have known. The notes must say a wearable made the recording.
+  `--wearable=false` is for a device that was not body-worn.
+- **Never delivered by itself, and refused by hand until reviewed.** The guard
+  that catches private room audio needs a far-end track, so it cannot fire on
+  an import. `minutes deliver` refuses until it is given `--reviewed`, which is
+  **the person's word that they read the transcript** — ask them; never pass it
+  on your own judgment.
+
 ## Refusals that must not be forced past
 
 Each of these exists for a failure discovered after the meeting, when nothing
@@ -365,6 +395,7 @@ can be redone. Bring the refusal to the user; do not clear it on their behalf.
 | preflight says an endpoint will not start | (none) | the recording would be missing half the conversation |
 | preflight is **waiting** for a permission dialog | (none) | nothing is broken; somebody has to answer it. Do not report this as a failure |
 | preflight says `system ... opened; no audio observed` | (none) | **not a failure and not a refusal.** The render endpoint is idle until something plays, which it is before every meeting. It is also what a dead capture path looks like and preflight cannot tell them apart — if it matters, play something for a second and run it again |
+| an imported recording has not been reviewed | `--reviewed` | only a person who has read the transcript may say this. A wearable records people who never agreed to a meeting, and nothing automatic checks it |
 | a one-source recording carries **no speaker labels** | (none) | with nothing captured from the far end the microphone holds whoever was in the room, not the operator. Never re-attribute those lines |
 
 ## Audio leaves this machine only when told to

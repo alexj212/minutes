@@ -445,3 +445,31 @@ func TestBriefSaysWhenTheRecorderWasStopped(t *testing.T) {
 		t.Errorf("a recording that stopped and never resumed does not say so:\n%s", got)
 	}
 }
+
+// A wearable import is briefed as what it is. The pair is the same fixture
+// with and without the import record, so a brief that said "body-worn" every
+// time — or never — fails one side.
+func TestBriefSaysAWearableMadeIt(t *testing.T) {
+	captured := fixture(t).Body()
+
+	b := fixture(t)
+	age := 40.0
+	b.Recording.Imported = &manifest.ImportRecord{Wearable: true, TimeSource: "iphone", TimeSyncAgeSeconds: &age}
+	b.Recording.Bookmarks = []float64{91}
+	imported := b.Body()
+
+	for _, want := range []string{"body-worn device", "set by iphone", "at 1:31", "recorded by a wearable device"} {
+		if !strings.Contains(imported, want) {
+			t.Errorf("import brief does not mention %q:\n%s", want, imported)
+		}
+		if strings.Contains(captured, want) {
+			t.Errorf("a captured meeting's brief mentions %q", want)
+		}
+	}
+	if strings.Contains(imported, "recorded on this machine") {
+		t.Error("an import is briefed as recorded on this machine")
+	}
+	if !strings.Contains(captured, "recorded on this machine") {
+		t.Error("a captured meeting's brief lost its own opening")
+	}
+}

@@ -272,6 +272,15 @@ type Manifest struct {
 	// identical in `minutes list`, which is where people look.
 	DeliveryHeld string `json:"deliveryHeld,omitempty"`
 
+	// Imported says this recording was not captured here: another device made
+	// it and `minutes import` brought it in. Nil for everything captured on
+	// this machine. Its presence is what keeps an import from being delivered
+	// by anything but a person who has read it.
+	Imported *ImportRecord `json:"imported,omitempty"`
+	// Bookmarks are moments somebody marked while recording, in seconds from
+	// the start. Only imports carry them today.
+	Bookmarks []float64 `json:"bookmarks,omitempty"`
+
 	// Error explains a failed state.
 	Error string `json:"error,omitempty"`
 
@@ -503,6 +512,33 @@ type DeliveryRecord struct {
 	// Degraded means the agent was unreachable and the brief was written to
 	// disk instead. It is not the same as delivered, and should not look it.
 	Degraded bool `json:"degraded,omitempty"`
+}
+
+// ImportRecord is where an imported recording came from.
+//
+// Location is deliberately not a field. A device may send one, and the file it
+// came in is kept beside the audio, but nothing that travels — this manifest,
+// the transcript, the brief — carries where somebody was standing.
+type ImportRecord struct {
+	// Source is the file that was imported, and SHA256 its hash.
+	Source string `json:"source"`
+	SHA256 string `json:"sha256"`
+	// Device is the recording's id on the device that made it.
+	Device string `json:"device,omitempty"`
+	// Wearable means a body-worn device: the people near it did not join a
+	// call and see a recording notice.
+	Wearable bool `json:"wearable,omitempty"`
+	// TimeSource is how the device knew the time StartedAt is taken from:
+	// "network", "iphone", "unknown", or "file" when no start time came with
+	// the audio and the file's modification time stood in.
+	TimeSource string `json:"timeSource"`
+	// TimeSyncAgeSeconds is how long before the recording the device's clock
+	// was last set. Nil is not known, which is not the same as zero.
+	TimeSyncAgeSeconds *float64 `json:"timeSyncAgeSeconds,omitempty"`
+	// MetaFile is the device's own details file, copied beside the audio and
+	// otherwise unread.
+	MetaFile string    `json:"metaFile,omitempty"`
+	At       time.Time `json:"at"`
 }
 
 // SetTranscribeFailed records that an automatic transcription did not produce a

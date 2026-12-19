@@ -143,12 +143,20 @@ func usage() {
         Runs locally by default; audio leaves this machine only if a hosted
         backend is named.
 
-  minutes deliver [ID] --to PROJECT [--notes FILE] [--include-flagged]
+  minutes deliver [ID] --to PROJECT [--notes FILE] [--include-flagged] [--reviewed]
         Hand a meeting to a session. By default it sends the transcript so the
         session can write the notes; --notes sends notes you have already
         written and nothing else. Refuses to send a transcript containing
         stretches where the far end was silent, since those may be the room
-        rather than the meeting.
+        rather than the meeting. An imported recording is refused until a
+        person has read it and passes --reviewed.
+
+  minutes import AUDIO [--meta FILE] [--name NAME] [--to PROJECT] [--no-transcribe]
+        Bring in a recording another device made — a wearable's Ogg Opus, a
+        WAV, anything ffmpeg reads — and transcribe it. --meta is the device's
+        details file: title, start time, bookmarks. An import has one source,
+        so its transcript names no speakers, and it is never delivered until
+        a person has read it and passes --reviewed to deliver.
 
 Environment:
   MINUTES_ROOT     where recordings are kept (default: ~/minutes)
@@ -181,6 +189,8 @@ func main() {
 		os.Exit(cmdTranscribe(args))
 	case "deliver":
 		os.Exit(cmdDeliver(args))
+	case "import":
+		os.Exit(cmdImport(args))
 	case "rm":
 		os.Exit(cmdRemove(args))
 	case "prune":
@@ -1413,6 +1423,8 @@ func cmdDeliver(args []string) int {
 	includeFlagged := fs.Bool("include-flagged", false,
 		"send the transcript even though stretches of it may be the room rather than the meeting")
 	noNotify := fs.Bool("no-notify", false, "do not send a human notification")
+	reviewed := fs.Bool("reviewed", false,
+		"an imported recording: a person has read the transcript and it may go")
 	ids := parseFlags(fs, args)
 
 	dir, err := session.Resolve(*root, first(ids))
@@ -1424,6 +1436,19 @@ func cmdDeliver(args []string) int {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
 		return 1
+	}
+
+	// An import has one microphone and no far end, so the check that catches
+	// private room audio in a meeting cannot fire for it — and a wearable is the
+	// device most likely to have recorded some. A person reads it first. The
+	// flag is that person saying so; a session must not pass it on its own.
+	if m.Imported != nil && !*reviewed {
+		fmt.Fprintf(os.Stderr, "Refusing to deliver %s: it was imported, not captured here.\n\n", m.ID)
+		fmt.Fprintln(os.Stderr, "  An imported recording has no far-end track, so nothing could check it for")
+		fmt.Fprintln(os.Stderr, "  stretches of private conversation. A person reads it before it goes:")
+		fmt.Fprintf(os.Stderr, "\n    %s\n\n", filepath.Join(dir, transcript.TextName))
+		fmt.Fprintln(os.Stderr, "  Then pass --reviewed. That flag is the person's word, not a session's.")
+		return 2
 	}
 
 	// A delivered message names these paths and is read later — sometimes much
@@ -1693,6 +1718,13 @@ func autoDeliver(ctx context.Context, m *manifest.Manifest, cfg *config.Config, 
 		to = cfg.Delivery.To
 	}
 	if to == "" {
+		return
+	}
+	// Imports never go by themselves: see the refusal in cmdDeliver.
+	if m.Imported != nil {
+		if err := m.SetDeliveryHeld("imported: a person reads it, then `minutes deliver --reviewed`"); err != nil {
+			log("recording why delivery was held: %v", err)
+		}
 		return
 	}
 	// The same refusal the manual path makes. A delivered message names these
