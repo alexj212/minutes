@@ -1,12 +1,14 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/alexj212/minutes/internal/importer"
@@ -90,11 +92,63 @@ func cmdImport(args []string) int {
 		}
 	}
 
+	// One import at a time on this root. Without it two resends arriving
+	// together would both find nothing and both import, and an importer that
+	// died could not be told apart from one still running. flock is released
+	// by the kernel when the process dies, however it dies.
+	unlock, busy, err := lockImports(*root)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		return exitTempFail
+	}
+	if busy {
+		fmt.Fprintln(os.Stderr, "another import is running on this machine; try again shortly")
+		return exitTempFail
+	}
+	defer unlock()
+
+	device := ""
+	if meta != nil {
+		device = meta.ID
+	}
+	prior, pm, err := importer.Find(*root, device, sum)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		return exitTempFail
+	}
+	switch prior {
+	case importer.Done:
+		fmt.Printf("already imported %s\n", pm.ID)
+		if pm.Imported.Device != device {
+			fmt.Printf("  the same audio, which came in under device id %q\n", pm.Imported.Device)
+		}
+		return finishImport(*root, pm, *noTranscribe)
+	case importer.Conflict:
+		fmt.Fprintf(os.Stderr, "Refusing to import: device id %q is already %s, which is different audio.\n", device, pm.ID)
+		fmt.Fprintln(os.Stderr, "  Nothing was changed. A recorder whose settings were erased can reuse ids;")
+		fmt.Fprintln(os.Stderr, "  a person has to decide which recording this is.")
+		return exitConflict
+	case importer.Interrupted:
+		// Unfinished, never transcribed, never delivered: replaced whole,
+		// rather than resumed, because the audio is the same bytes and a
+		// fresh cut is simpler to trust than a half-written one.
+		fmt.Printf("replacing an interrupted import of the same audio (%s)\n", pm.ID)
+		if err := os.RemoveAll(pm.Dir()); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return exitTempFail
+		}
+	}
+
 	id := session.NewID(started, *name)
 	dir := filepath.Join(*root, id)
-	if _, err := os.Stat(dir); err == nil {
-		fmt.Fprintf(os.Stderr, "%s already exists; was this imported before?\n", dir)
-		return 1
+	// Different audio that started in the same second under the same name.
+	// Rare, and not a reason to refuse: the hash already said it is new.
+	for n := 2; ; n++ {
+		if _, err := os.Stat(dir); os.IsNotExist(err) {
+			break
+		}
+		id = fmt.Sprintf("%s-%d", session.NewID(started, *name), n)
+		dir = filepath.Join(*root, id)
 	}
 
 	cmd := exec.Command("ffmpeg", "-nostdin", "-v", "error", "-i", src,
@@ -113,10 +167,12 @@ func cmdImport(args []string) int {
 		Dir: dir, ID: id, Name: *name, SegmentSeconds: seg.Seconds(),
 		StartedAt: started, Record: rec, Bookmarks: bookmarks, MetaRaw: metaRaw,
 	}, pcm)
-	if werr := cmd.Wait(); werr != nil && ierr == nil {
+	werr := cmd.Wait()
+	if werr != nil {
 		// The decoder failing part-way leaves a recording that ends early and
 		// looks complete. Mark it failed rather than let it pass as the whole.
-		ierr = fmt.Errorf("ffmpeg: %v", werr)
+		// It is the input, so trying again will not help: exit 1.
+		ierr = fmt.Errorf("ffmpeg could not decode %s: %v", src, werr)
 		if m != nil {
 			m.Finish(ierr)
 		}
@@ -124,9 +180,13 @@ func cmdImport(args []string) int {
 	if ierr != nil {
 		fmt.Fprintf(os.Stderr, "import failed: %v\n", ierr)
 		if m != nil {
-			fmt.Fprintf(os.Stderr, "  what was written is in %s\n", dir)
+			fmt.Fprintf(os.Stderr, "  what was written is in %s; importing again replaces it\n", dir)
 		}
-		return 1
+		if werr != nil {
+			return 1
+		}
+		// Writing failed — the disk, most likely. Worth another try.
+		return exitTempFail
 	}
 	if *to != "" {
 		if err := m.SetIntendedFor(*to); err != nil {
@@ -142,16 +202,58 @@ func cmdImport(args []string) int {
 		fmt.Printf("  %d bookmark(s)\n", len(bookmarks))
 	}
 	fmt.Printf("  files: %s\n", dir)
-	if *noTranscribe {
-		fmt.Printf("\nnext: minutes transcribe %s\n", id)
+	return finishImport(*root, m, *noTranscribe)
+}
+
+// Exit codes a caller that resends can act on. 0 covers "already imported":
+// for a resend, finding the work done IS success.
+const (
+	// exitConflict: will not work by trying again; a person has to decide.
+	exitConflict = 3
+	// exitTempFail is sysexits' EX_TEMPFAIL: nothing is wrong with the
+	// input, try again later.
+	exitTempFail = 75
+)
+
+// finishImport transcribes an imported recording if that has not happened yet.
+// Shared by a fresh import and a repeated one, so a resend after a failed
+// transcription finishes the job instead of stopping at "already imported".
+func finishImport(root string, m *manifest.Manifest, noTranscribe bool) int {
+	if noTranscribe {
+		if m.Transcript == nil {
+			fmt.Printf("\nnext: minutes transcribe %s\n", m.ID)
+		}
 		return 0
 	}
-	fmt.Println()
-	if rc := cmdTranscribe([]string{"--root", *root, id}); rc != 0 {
-		return rc
+	if m.Transcript == nil {
+		fmt.Println()
+		if rc := cmdTranscribe([]string{"--root", root, m.ID}); rc != 0 {
+			// The recording is safe on disk; only the transcript is missing,
+			// and importing again will finish it.
+			return exitTempFail
+		}
 	}
 	fmt.Printf("\nRead the transcript before it goes anywhere; an import is never delivered by itself.\n")
-	fmt.Printf("  %s\n", filepath.Join(dir, transcript.TextName))
-	fmt.Printf("then: minutes deliver %s --reviewed\n", id)
+	fmt.Printf("  %s\n", filepath.Join(m.Dir(), transcript.TextName))
+	fmt.Printf("then: minutes deliver %s --reviewed\n", m.ID)
 	return 0
+}
+
+// lockImports takes the import lock for a root, without waiting.
+func lockImports(root string) (unlock func(), busy bool, err error) {
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return nil, false, err
+	}
+	f, err := os.OpenFile(filepath.Join(root, ".import.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, false, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		f.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, true, nil
+		}
+		return nil, false, err
+	}
+	return func() { f.Close() }, false, nil
 }

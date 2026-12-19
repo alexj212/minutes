@@ -1323,6 +1323,10 @@ func cmdTranscribe(args []string) int {
 		return 1
 	}
 	if st.Live {
+		if st.State == manifest.StateTranscribing {
+			fmt.Fprintf(os.Stderr, "%s is already being transcribed (pid %d).\n", st.ID, st.PID)
+			return 1
+		}
 		fmt.Fprintf(os.Stderr, "%s is still recording. Stop it first.\n", st.ID)
 		return 1
 	}
@@ -1362,6 +1366,12 @@ func cmdTranscribe(args []string) int {
 	// invisible to everything except the terminal that started it, and looks
 	// like nothing is happening.
 	wasState := st.State
+	// A "transcribing" state found here is one whose transcriber died — a live
+	// one was refused above. Restoring to it afterwards would leave a finished
+	// transcript under a recording that claims to be mid-transcription forever.
+	if wasState == manifest.StateTranscribing {
+		wasState = manifest.StateStopped
+	}
 	if err := st.Manifest.SetState(manifest.StateTranscribing); err != nil {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
 		return 1

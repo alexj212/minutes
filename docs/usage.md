@@ -668,6 +668,27 @@ that truncated the file would otherwise be transcribed as the whole meeting.
 **Location is never read.** The details file is kept beside the audio as
 `source.json`, mode 0600, and nothing that travels carries where anybody was.
 
+**Running it again is safe**, which is what lets a coordinator resend after a
+lost answer. An earlier import is found by the audio's SHA-256 — not the start
+time, which without a details file is the file's modification time and changes
+with every download — and the device id only detects a clash:
+
+| Exit | Meaning | Retry? |
+|---|---|---|
+| 0 | imported, or `already imported <ID>` — which also finishes a missing transcript | no |
+| 1 | bad input: ffmpeg cannot decode it, or `audio.sha256` does not match | no |
+| 2 | usage | no |
+| 3 | that device id is already a recording of **different** audio; nothing changed | no — a person decides |
+| 75 | try later: another import holds the lock, a write failed, or transcription failed after the audio was safe | yes |
+
+One import runs at a time per root (`.import.lock`, released by the kernel if
+the process dies), and an import found unfinished — its process killed — is
+replaced by the next attempt unless it was somehow delivered.
+
+**On timing**: a 3-hour 16 kbps Opus file took 20–24 s to import with
+`--no-transcribe` on this machine, 17 s of it ffmpeg decoding. It is not a
+file copy; anything calling it under a deadline needs headroom over that.
+
 An import differs from a captured meeting in three ways, and the tool enforces
 all three rather than leaving them to be remembered:
 

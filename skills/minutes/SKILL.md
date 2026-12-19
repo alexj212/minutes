@@ -365,6 +365,22 @@ source and sync age are recorded and stated in the brief), and `bookmarks_s`,
 which appear as `[bookmark 00:12:03]` in the transcript. If the file carries
 `audio.sha256` and the audio does not match, the import is refused.
 
+**Importing the same recording again is safe.** Sameness is the audio's
+SHA-256, not the name or start time, so a resend or a second download prints
+`already imported <ID>` and exits 0 — and finishes the transcription if the
+first attempt never did. Exit codes, for anything that retries:
+
+| Exit | Meaning | Retry? |
+|---|---|---|
+| 0 | imported, or already imported (first line says which) | no — done |
+| 1 | the input is bad: undecodable, or not the file its details describe | no |
+| 2 | usage | no |
+| 3 | the device id belongs to **different** audio already here; nothing was changed | no — a person decides |
+| 75 | try later: another import is running, a write failed, or the transcription failed after the audio was safely imported | yes |
+
+An import that died part-way is replaced by the next attempt; one that was
+delivered is never replaced.
+
 **Location is not read.** The details file is kept beside the audio as
 `source.json` (0600) and nothing that travels — manifest, transcript, brief —
 carries where anybody was. Do not copy it into notes.

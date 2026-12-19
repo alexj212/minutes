@@ -1,7 +1,7 @@
 # Records both sides of a desktop meeting, transcribes it, and hands a session the material to write notes from.
 status: active
 owner: minutes-mac
-updated: 2026-12-18
+updated: 2026-12-19
 
 ## Now
 In daily use on Windows and recording real meetings. The last three defects were
@@ -17,6 +17,7 @@ and all three were the same shape: the tool knew something and did not say it.
 - nobody: the staleness guard only speaks inside the repo · it warned 5 days unread · needs another surface
 
 ## Log
+- 2026-12-19 `minutes import` made safe to repeat, for shabadoo's upload path (approved by Alex via shaba-esp32): a prior import is found by audio hash, a reused device id on different audio exits 3 and touches nothing, "already imported" exits 0 and finishes a missing transcript, 75 means retry, one import at a time under a flock, and a killed import is replaced. Found on the way: a transcription killed outright left the recording "transcribing", and a rerun restored that state on success — fixed. Measured a 3-hour Opus import at 20–24 s with `--no-transcribe` (17 s is ffmpeg), against shabadoo's 25 s node timeout; told them.
 - 2026-12-18 `minutes import` built for the shaba-esp32 wearable, approved by Alex through that session with the rule that a person reads every imported transcript before it goes anywhere. Ogg Opus in, decoded by ffmpeg, cut by the capture segment writer; title, start time and bookmarks taken from the device's details file, location kept beside the audio and read by nothing. Imports are never auto-delivered and `deliver` refuses them without `--reviewed`, because the far-end-silence guard needs two tracks and cannot fire on one. Proven end to end on a real recording re-encoded as 16 kbps Opus: 2 segments at exact frame counts, 53 unattributed lines in 43 s, location absent from every output. No real wearable file exists yet.
 - 2026-12-09 screen recording planned (docs/screen.md): stills of what was shown, plus video, of the meeting window only, Windows first, opt-in per recording, same retention as audio. S0 spike measured: frames carry the audio's QPC clock (±15 ms), arrive only on change, stop silently when minimised, and the closed event needs a message pump. Two change detectors failed to see one digit change before a full-resolution one caught 9/9. Next is part 2 in a real meeting — camera tiles versus slide changes is the open risk. Not in Waiting on because the list is full; the ask is to run `minutes-screenprobe --app ms-teams` during a meeting with a screen share.
 - 2026-12-09 live transcription built (`transcription.live`, off by default, local backends only): finished segments are transcribed during the meeting into a per-segment cache keyed on the segment's hash, so stop waits only for the tail. On a real 5-minute recording the cached transcript matched a cold one line for line and the tail took 9 s. Never yet run alongside a real recording, and its effect on a video call is unmeasured.

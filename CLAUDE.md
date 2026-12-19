@@ -482,6 +482,15 @@ conversation. So an import is never auto-delivered, and `deliver` refuses one
 without `--reviewed` — a person's word, not a session's. Location in the
 device's details file is kept beside the audio and read by nothing.
 
+An import is safe to repeat, because the coordinator that will drive it resends
+whenever an answer is lost. Sameness is the audio's hash: the directory name
+comes from the start time, which without details is a file mtime a second
+download changes, and the device's id can restart when its settings are
+erased. So the hash finds a prior import, the id only detects a clash (exit 3,
+nothing touched), and "already imported" exits 0 because for a resend finding
+the work done is success. 75 means try later. Measured: a 3-hour Opus file
+takes 20–24 s with `--no-transcribe`, 17 s of it ffmpeg decoding.
+
 ## Build order
 
 Each phase is independently useful. **The risk is entirely in the first two** —
