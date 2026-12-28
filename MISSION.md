@@ -1,22 +1,25 @@
 # Records both sides of a desktop meeting, transcribes it, and hands a session the material to write notes from.
 status: active
 owner: minutes-mac
-updated: 2026-12-19
+updated: 2026-12-22
 
 ## Now
-In daily use on Windows and recording real meetings. The last three defects were
-all found by other sessions hitting them in the wild rather than by the tests,
-and all three were the same shape: the tool knew something and did not say it.
+In daily use on Windows. Recent work is around the edges rather than capture:
+live transcription (on here, never yet run through a real call), `minutes import`
+for the shaba-esp32 wearable (built, repeat-safe, waiting on that project's
+first real file and shabadoo's upload path), and a screen-recording plan whose
+next step is a measurement during a real meeting.
 
 ## Waiting on
 - you: first meeting with transcription.live on · GPU load during a call is unmeasured · one meeting you could lose
 - you: `upgrade --tool` refuse-vs-warn on a downgrade · a silent revert stays unreportable · one decision, then a patch
-- you: auto-stop armed at 900s but CANNOT fire · room peak -21 dBFS against a -45 threshold · set thresholdDBFS
+- you: run `minutes-screenprobe --app ms-teams --seconds 180` during a meeting with a screen share · camera tiles vs slide changes decides the screen design · 3 minutes in any meeting
 - nobody: resume has never run on any machine · the hazard is losing a meeting's first half · one Windows run
 - nobody: macOS system tap holds a sticky dead mode · 7 leads eliminated, no trigger · needs the physical Mac
 - nobody: the staleness guard only speaks inside the repo · it warned 5 days unread · needs another surface
 
 ## Log
+- 2026-12-22 the "auto-stop CANNOT fire" Waiting-on row was removed: `minutes config` read at 02:50 shows `thresholdDBFS -12`, the value that row asked for, so the action it waited on has been taken (by whom was not recorded). That it now fires on a real quiet stretch is unobserved. Its slot went to the screen-probe ask. Same day the minutes skill re-vendor for b7be656 was confirmed by hash (0fe9913d66e6) across repo, shabadoo payload (384f74a) and the installed copy; the Mac gets it with shabadoo's next release.
 - 2026-12-19 `minutes import` made safe to repeat, for shabadoo's upload path (approved by Alex via shaba-esp32): a prior import is found by audio hash, a reused device id on different audio exits 3 and touches nothing, "already imported" exits 0 and finishes a missing transcript, 75 means retry, one import at a time under a flock, and a killed import is replaced. Found on the way: a transcription killed outright left the recording "transcribing", and a rerun restored that state on success — fixed. Measured a 3-hour Opus import at 20–24 s with `--no-transcribe` (17 s is ffmpeg), against shabadoo's 25 s node timeout; told them.
 - 2026-12-18 `minutes import` built for the shaba-esp32 wearable, approved by Alex through that session with the rule that a person reads every imported transcript before it goes anywhere. Ogg Opus in, decoded by ffmpeg, cut by the capture segment writer; title, start time and bookmarks taken from the device's details file, location kept beside the audio and read by nothing. Imports are never auto-delivered and `deliver` refuses them without `--reviewed`, because the far-end-silence guard needs two tracks and cannot fire on one. Proven end to end on a real recording re-encoded as 16 kbps Opus: 2 segments at exact frame counts, 53 unattributed lines in 43 s, location absent from every output. No real wearable file exists yet.
 - 2026-12-09 screen recording planned (docs/screen.md): stills of what was shown, plus video, of the meeting window only, Windows first, opt-in per recording, same retention as audio. S0 spike measured: frames carry the audio's QPC clock (±15 ms), arrive only on change, stop silently when minimised, and the closed event needs a message pump. Two change detectors failed to see one digit change before a full-resolution one caught 9/9. Next is part 2 in a real meeting — camera tiles versus slide changes is the open risk. Not in Waiting on because the list is full; the ask is to run `minutes-screenprobe --app ms-teams` during a meeting with a screen share.
